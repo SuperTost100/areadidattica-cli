@@ -10,15 +10,16 @@ The local API serves your avvisi, school messages and deadlines over HTTP, so a 
 
 ## Set it up
 
-1. Clone the repo and copy the settings template:
+1. Clone the repo and copy the settings template, readable by you only:
 
    ```bash
    git clone https://github.com/SuperTost100/areadidattica-cli.git areadidattica
    cd areadidattica
    cp .env.example .env
+   chmod 600 .env
    ```
 
-2. Open `.env` and fill in `POLITO_USERNAME` (like `s123456`), `POLITO_PASSWORD` and `API_TOKEN`. The token is the secret your dashboard or script will send. Generate one with:
+2. Open `.env` and fill in `POLITO_USERNAME` (like `s123456`), `POLITO_PASSWORD` and `API_TOKEN`. If the password contains `$`, put it in single quotes (`POLITO_PASSWORD='ab$cd'`), because Compose otherwise reads `$cd` as a variable and drops it. The token is the secret your dashboard or script will send. Generate one with:
 
    ```bash
    openssl rand -hex 32
@@ -52,6 +53,8 @@ PoliTO runs a public mock of the same API, which accepts any login and answers w
 ```bash
 POLITO_BASE_URL=https://app.didattica.polito.it/mock/api
 ```
+
+If the container is already running, run `docker compose up -d` again, which recreates it with the new setting.
 
 ## Configuration
 

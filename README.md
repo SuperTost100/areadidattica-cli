@@ -63,7 +63,7 @@ POLITO_USERNAME=s123456
 POLITO_PASSWORD=the-password
 ```
 
-Then log in once. It prints `"loggedIn": true` when PoliTO accepts the login.
+Then log in once. If your shell can't find `areadidattica`, add `~/.local/bin` to your `PATH` first. It prints `"loggedIn": true` when PoliTO accepts the login.
 
 ```bash
 areadidattica login
@@ -83,7 +83,7 @@ To try it first without your account, add `POLITO_BASE_URL=https://app.didattica
 
 **Check the timetable, exams and grades.** The timetable, exam sessions, grades, bookings, rooms and the other lists the PoliTO app shows each have a command. Booking an exam or accepting a grade works only with `--allow-writes`.
 
-**Go easy on PoliTO.** Nothing runs in the background. Each command makes one PoliTO call at a time, at least 250 ms apart.
+**Go easy on PoliTO.** Nothing runs in the background. Each command makes one PoliTO call at a time, at least 250 ms apart by default.
 
 ## Run the local API
 
@@ -92,7 +92,8 @@ For a dashboard or a service that can't run the command, Docker Compose serves y
 ```bash
 git clone https://github.com/SuperTost100/areadidattica-cli.git areadidattica
 cd areadidattica
-cp .env.example .env            # fill in POLITO_USERNAME, POLITO_PASSWORD and API_TOKEN
+cp .env.example .env
+chmod 600 .env                  # then fill in POLITO_USERNAME, POLITO_PASSWORD and API_TOKEN
 mkdir -p data                   # so the folder belongs to you rather than to root
 docker compose up -d --build
 curl -s -H "Authorization: Bearer <API_TOKEN>" http://127.0.0.1:8789/health
