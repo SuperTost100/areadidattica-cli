@@ -1,7 +1,8 @@
 // Manual check against the real PoliTO API. Run with `npm run live-check`.
 //
 //   --fresh-login   log in again even if a token is stored (to test whether
-//                   that signs out the phone app)
+//                   that signs out the phone app). Like `login --fresh`, it
+//                   also tries a password PoliTO refused before.
 //   --save <dir>    write the raw responses there, to refresh test fixtures.
 //                   They contain personal data; the default dir is gitignored.
 //
@@ -27,7 +28,7 @@ await client.init();
 
 const hadToken = client.loggedIn;
 if (values['fresh-login'] || !hadToken) {
-  await client.login();
+  await client.login({ retryRejected: values['fresh-login'] });
   console.log(`Logged in (${hadToken ? 'forced fresh login' : 'no stored token'}).`);
 } else {
   console.log('Reusing the stored token.');
