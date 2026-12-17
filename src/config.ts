@@ -25,12 +25,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   return {
     host: env.HOST || '127.0.0.1',
-    port: Number(env.PORT || 8789),
+    port: num(env, 'PORT', 8789),
     apiToken: env.API_TOKEN!,
     dataDir: env.DATA_DIR || './data',
     polito: loadPolitoConfig(env),
-    noticesTtlMs: Number(env.NOTICES_CACHE_SECONDS || 300) * 1000,
-    upstreamGapMs: Number(env.UPSTREAM_GAP_MS || 250),
+    noticesTtlMs: num(env, 'NOTICES_CACHE_SECONDS', 300) * 1000,
+    upstreamGapMs: num(env, 'UPSTREAM_GAP_MS', 250),
   };
 }
 
@@ -44,6 +44,16 @@ export function loadPolitoConfig(env: NodeJS.ProcessEnv = process.env): PolitoCo
     appVersion: env.POLITO_APP_VERSION || '1.6.2',
     buildNumber: env.POLITO_BUILD_NUMBER || '1060200',
   };
+}
+
+// A number setting. A typo like "1s" would otherwise become NaN and quietly
+// turn off the rate limit or the cache that protect the PoliTO account.
+export function num(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (!raw) return fallback;
+  // Digits only, so " " (which Number reads as 0) and "-1" fail too.
+  if (!/^\d+(\.\d+)?$/.test(raw)) throw new Error(`${name} must be a non-negative number`);
+  return Number(raw);
 }
 
 function requireVars(env: NodeJS.ProcessEnv, names: string[]): void {

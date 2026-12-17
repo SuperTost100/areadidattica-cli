@@ -32,6 +32,8 @@ The local API serves your avvisi, school messages and deadlines over HTTP, so a 
    docker compose up -d --build
    ```
 
+   The container runs as UID 1000, the first user on most Linux systems. On Linux, if `id -u` prints another number, give the folder to UID 1000 with `sudo chown 1000 data`, because otherwise the container can't save the token and stops at startup with `cannot write /data`. Docker Desktop on macOS maps the folder's owner for you.
+
 4. Check that it answers:
 
    ```bash
