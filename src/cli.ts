@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
-import { loadPolitoConfig } from './config.ts';
+import { loadPolitoConfig, num } from './config.ts';
 import { downloadFiles, flattenFiles, type UpstreamEntry } from './files.ts';
 import { htmlToText, romeDate, romeDay, type CourseNotice } from './normalize.ts';
 import { PolitoClient } from './polito.ts';
@@ -113,9 +113,9 @@ const COMMANDS: Record<string, Command> = {
   },
   login: {
     usage: 'login [--fresh]',
-    help: 'Log in now. Reuses a stored token unless --fresh.',
+    help: 'Log in now. Reuses a stored token unless --fresh, which also tries a password PoliTO refused before.',
     run: async (ctx) => {
-      if (ctx.opts.fresh || !ctx.client.loggedIn) await ctx.client.login();
+      if (ctx.opts.fresh || !ctx.client.loggedIn) await ctx.client.login({ retryRejected: !!ctx.opts.fresh });
       return { loggedIn: ctx.client.loggedIn, newLogin: ctx.client.logins > 0 };
     },
   },
@@ -516,10 +516,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
       ctx.client = new PolitoClient({
         ...polito,
         dataDir,
-        gapMs: Number(env.UPSTREAM_GAP_MS || 250),
+        gapMs: num(env, 'UPSTREAM_GAP_MS', 250),
       });
       await ctx.client.init();
-      ctx.service = new Service(ctx.client, { noticesTtlMs: 0 });
+      // One run is one short process, so the cache lasts for this run only.
+      ctx.service = new Service(ctx.client, { noticesTtlMs: Infinity });
     }
     const result = await command.run(ctx);
     if (result !== undefined) print(result ?? null);

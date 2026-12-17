@@ -32,6 +32,8 @@ The local API serves your avvisi, school messages and deadlines over HTTP, so a 
    docker compose up -d --build
    ```
 
+   The container runs as UID 1000, the first user on most Linux systems. On Linux, if `id -u` prints another number, give the folder to UID 1000 with `sudo chown 1000 data`, because otherwise the container can't save the token and stops at startup with `cannot write /data`. Docker Desktop on macOS maps the folder's owner for you.
+
 4. Check that it answers:
 
    ```bash
@@ -72,6 +74,8 @@ Set these in `.env`. [`.env.example`](../.env.example) has the template.
 | `POLITO_BASE_URL`       | no       | `https://app.didattica.polito.it/api` | API base. The public mock is at `/mock/api`       |
 | `HOST`, `PORT`          | no       | `127.0.0.1`, `8789`                   | Where the server listens. Compose sets both       |
 | `DATA_DIR`              | no       | `./data`                              | Where `session.json` lives. Compose uses `/data`  |
+
+Once PoliTO rejects `POLITO_PASSWORD`, the server doesn't send that password again, and `/health` shows why in `lastError`. Put the right password in `.env` and run `docker compose up -d`, which recreates the container with it. A plain `docker compose restart` keeps the old password.
 
 The command line reads its own settings, listed in the [command line guide](cli.md#settings).
 

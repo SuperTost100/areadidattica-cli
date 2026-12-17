@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -242,16 +243,52 @@ describe('login and token reuse', () => {
     assert.match(health.body.lastError, /login failed with HTTP 401: Credenziali non valide/);
 
     const second = await svc.call('GET', '/items');
-    assert.match(second.body.error, /login paused until .* \(login rejected with HTTP 401\)/);
+    assert.match(second.body.error, /PoliTO rejected this password with HTTP 401/);
     assert.equal(fake.count('POST', '/auth/login'), 1);
 
-    const everything = JSON.stringify([first, health, second, svc.logs]);
-    assert.equal(everything.includes(PASSWORD), false);
-    assert.equal(everything.includes(API_TOKEN), false);
-    fake.state.loginStatus = 200;
+    // The same password is never tried again, even long after the rejection.
     await svc.close();
-    await svc.cleanup();
+    const later = await startService(fake.baseUrl, { dataDir: svc.dataDir });
+    // /health says why before anything asks PoliTO for data.
+    const restartedHealth = (await later.call('GET', '/health')).body;
+    assert.equal(restartedHealth.ok, false);
+    assert.match(restartedHealth.lastError, /PoliTO rejected this password/);
+    const realNow = Date.now;
+    Date.now = () => realNow() + 24 * 3600_000;
+    const third = await later.call('GET', '/items').finally(() => (Date.now = realNow));
+    assert.match(third.body.error, /PoliTO rejected this password/);
+    assert.equal(fake.count('POST', '/auth/login'), 1);
+    await later.close();
+
+    const saved = await readFile(path.join(svc.dataDir, 'session.json'), 'utf8');
+    const everything = JSON.stringify([first, health, second, third, svc.logs, saved]);
+    assert.equal(everything.includes(PASSWORD), false);
+    assert.equal(everything.includes(createHash('sha256').update(PASSWORD).digest('hex')), false);
+    assert.equal(everything.includes(API_TOKEN), false);
+
+    // A new password logs in at once.
+    fake.state.loginStatus = 200;
+    const fixed = await startService(fake.baseUrl, { dataDir: svc.dataDir, password: 'the-new-password' });
+    assert.equal((await fixed.call('GET', '/items')).status, 200);
+    assert.equal(fake.count('POST', '/auth/login'), 2);
+    await fixed.close();
+    await fixed.cleanup();
   });
+
+  for (const status of [400, 403, 429]) {
+    it(`pauses logins for 5 minutes after a login refused with HTTP ${status}`, async () => {
+      fake.state.requests.length = 0;
+      fake.state.loginStatus = status;
+      const svc = await startService(fake.baseUrl);
+      assert.equal((await svc.call('GET', '/items')).status, 502);
+      const second = await svc.call('GET', '/items');
+      assert.match(second.body.error, new RegExp(`login paused until .* \\(login rejected with HTTP ${status}\\)`));
+      assert.equal(fake.count('POST', '/auth/login'), 1);
+      fake.state.loginStatus = 200;
+      await svc.close();
+      await svc.cleanup();
+    });
+  }
 });
 
 describe('login pause', () => {
@@ -383,6 +420,13 @@ describe('GET /health', () => {
     const notJson = await svc.call('GET', '/items');
     assert.equal(notJson.status, 502);
     assert.match(notJson.body.error, /isn't JSON/);
+
+    // PoliTO changes the shape of a response: the call succeeds, reading it fails.
+    fake.state.fail.set('/notifications', { status: 200, body: '{"data":{"items":[]}}' });
+    assert.equal((await svc.call('GET', '/items')).status, 500);
+    const changed = (await svc.call('GET', '/health')).body;
+    assert.equal(changed.ok, false);
+    assert.match(changed.lastError, /map is not a function/);
 
     fake.state.fail.delete('/notifications');
     await svc.call('GET', '/items');

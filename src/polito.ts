@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -25,6 +25,15 @@ interface Session {
   // Epoch ms; no login attempts before this.
   loginPausedUntil: number;
   loginPauseReason: string | null;
+  // The password PoliTO last refused, salted and hashed, so it's never sent
+  // again. A changed password logs in at once.
+  rejectedPassword: RejectedPassword | null;
+}
+
+interface RejectedPassword {
+  status: number;
+  salt: string;
+  hash: string;
 }
 
 export interface PolitoClientOptions {
@@ -82,7 +91,10 @@ export class PolitoClient {
         loggedInAt: sameAccount ? (raw.loggedInAt ?? null) : null,
         loginPausedUntil: sameAccount ? Number(raw.loginPausedUntil) || 0 : 0,
         loginPauseReason: sameAccount ? (raw.loginPauseReason ?? null) : null,
+        rejectedPassword: sameAccount ? (raw.rejectedPassword ?? null) : null,
       };
+      // So /health shows a blocked login before any request runs into it.
+      if (this.#passwordRejected()) this.lastError = rejectedMessage(this.#session.rejectedPassword!);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       this.#session = {
@@ -93,6 +105,7 @@ export class PolitoClient {
         loggedInAt: null,
         loginPausedUntil: 0,
         loginPauseReason: null,
+        rejectedPassword: null,
       };
     }
   }
@@ -199,14 +212,24 @@ export class PolitoClient {
   }
 
   // Logs in and stores the token. Concurrent callers share one login.
-  login(): Promise<string> {
-    this.#loginPromise ??= this.#login().finally(() => {
+  // `retryRejected` sends a password PoliTO refused before, for when the
+  // refusal was PoliTO's mistake. Only `login --fresh` sets it.
+  login({ retryRejected = false } = {}): Promise<string> {
+    this.#loginPromise ??= this.#login(retryRejected).finally(() => {
       this.#loginPromise = null;
     });
     return this.#loginPromise;
   }
 
-  async #login(): Promise<string> {
+  #passwordRejected(): boolean {
+    const rejected = this.#session?.rejectedPassword;
+    return !!rejected && sameSecret(this.#opts.password, rejected);
+  }
+
+  async #login(retryRejected: boolean): Promise<string> {
+    if (!retryRejected && this.#passwordRejected()) {
+      throw new UpstreamError(rejectedMessage(this.#session!.rejectedPassword!), 0);
+    }
     const paused = this.#session?.loginPausedUntil ?? 0;
     if (Date.now() < paused) {
       throw new UpstreamError(
@@ -238,7 +261,19 @@ export class PolitoClient {
         toothPicCompatible: false,
       },
     }, readText);
-    if (res.status >= 400 && res.status < 500) {
+    if (res.status === 401) {
+      // A wrong password stays wrong: retrying it every few minutes would
+      // only add up failed logins until PoliTO locks the account. Other
+      // refusals, like a 400 for a request PoliTO no longer accepts, may go
+      // away with a fix here, so they get the timed pause instead.
+      const salt = randomBytes(16).toString('hex');
+      this.#session = {
+        ...session,
+        token: null,
+        rejectedPassword: { status: res.status, salt, hash: hashSecret(o.password, salt) },
+      };
+      await this.#saveSession();
+    } else if (res.status >= 400 && res.status < 500) {
       await this.#pauseLogins(`login rejected with HTTP ${res.status}`);
     }
     const body = parseBody(res, 'login') as {
@@ -254,6 +289,7 @@ export class PolitoClient {
       loggedInAt: new Date().toISOString(),
       loginPausedUntil: 0,
       loginPauseReason: null,
+      rejectedPassword: null,
     };
     this.logins++;
     await this.#saveSession();
@@ -332,6 +368,22 @@ export class PolitoClient {
 interface RawResponse {
   status: number;
   text: string;
+}
+
+// scrypt with a random salt, so session.json never holds anything that
+// gives the password back faster than guessing it against PoliTO would.
+function hashSecret(secret: string, salt: string): string {
+  return scryptSync(secret, salt, 32).toString('hex');
+}
+
+function rejectedMessage(rejected: RejectedPassword): string {
+  return `login refused: PoliTO rejected this password with HTTP ${rejected.status}, so it isn't sent again. Set the right POLITO_PASSWORD`;
+}
+
+function sameSecret(secret: string, stored: RejectedPassword): boolean {
+  const expected = Buffer.from(stored.hash, 'hex');
+  const actual = Buffer.from(hashSecret(secret, stored.salt), 'hex');
+  return expected.length === actual.length && timingSafeEqual(actual, expected);
 }
 
 const readText = async (res: Response): Promise<RawResponse> => ({ status: res.status, text: await res.text() });
