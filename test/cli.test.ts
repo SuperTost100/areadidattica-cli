@@ -64,6 +64,19 @@ describe('areadidattica command line', () => {
     assert.equal(session.mode & 0o777, 0o600);
   });
 
+  it('fetches the notice list of a course once, however many of its avvisi there are', async () => {
+    const avviso = (id: number) => ({
+      id, title: 'Nuovo avviso da System and device programming', message: 'Avviso', scope: ['courses', '258674', 'notices'], sentAt: '2026-10-12T08:01:00Z', isRead: false,
+    });
+    fake.state.fail.set('/notifications', { status: 200, body: JSON.stringify({ data: [avviso(901), avviso(906), avviso(907)] }) });
+    const before = fake.count('GET', '/courses/258674/notices');
+    const { code, json } = await cli('items');
+    fake.state.fail.delete('/notifications');
+    assert.equal(code, 0);
+    assert.equal(json.filter((i: any) => i.kind === 'avviso').length, 3);
+    assert.equal(fake.count('GET', '/courses/258674/notices'), before + 1);
+  });
+
   it('drops the stored token when the configured account changes', async () => {
     const logins = () => fake.count('POST', '/auth/login');
     const before = logins();
@@ -264,6 +277,28 @@ describe('areadidattica command line', () => {
     fake.state.fail.delete('/exams');
     assert.equal(code, 1);
     assert.match(err, /GET \/exams failed with HTTP 500: boom/);
+  });
+
+  it('never sends a refused password again, unless login --fresh asks for it', async () => {
+    const e = { ...env, DATA_DIR: path.join(dir, 'refused') };
+    const logins = () => fake.count('POST', '/auth/login');
+    fake.state.loginStatus = 401;
+    assert.equal((await cliEnv(e, 'grades')).code, 1);
+    const after = logins();
+    const again = await cliEnv(e, 'login');
+    assert.equal(again.code, 1);
+    assert.match(again.err, /PoliTO rejected this password with HTTP 401/);
+    assert.equal(logins(), after);
+    // A forced retry that fails for another reason keeps the password blocked.
+    fake.state.loginStatus = 503;
+    assert.equal((await cliEnv(e, 'login', '--fresh')).code, 1);
+    assert.equal(logins(), after + 1);
+    assert.match((await cliEnv(e, 'login')).err, /PoliTO rejected this password/);
+    assert.equal(logins(), after + 1);
+    fake.state.loginStatus = 200;
+    const fresh = await cliEnv(e, 'login', '--fresh');
+    assert.equal(fresh.code, 0);
+    assert.equal(logins(), after + 2);
   });
 
   it('never prints the password', async () => {
