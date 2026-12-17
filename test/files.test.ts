@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { destinations, safeSegment } from '../src/files.ts';
+import { destinations, downloadFiles, safeSegment, type FileItem } from '../src/files.ts';
+import type { PolitoClient } from '../src/polito.ts';
 
 describe('safeSegment', () => {
   it('keeps ordinary names as they are', () => {
@@ -66,5 +69,32 @@ describe('destinations', () => {
     assert.equal(where.get('1'), 'Notes (1)');
     assert.equal(where.get('2'), path.join('Notes', 'A.pdf'));
     assert.equal(where.get('4'), path.join('Esami', 'Notes (4)'));
+  });
+});
+
+describe('downloadFiles', () => {
+  it('records each finished file before the next one starts, so a stopped run keeps it', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'areadidattica-files-'));
+    const manifestFile = path.join(dir, 'downloads.json');
+    const file = (id: string): FileItem => ({
+      id, name: `${id}.pdf`, folder: '', sizeKB: 1, mimeType: 'application/pdf', createdAt: '2026-10-01T10:00:00Z', checksum: `c${id}`,
+    });
+    let calls = 0;
+    // The second download never finishes, like a run stopped with Ctrl-C.
+    const client = {
+      download: async (_apiPath: string, dest: string) => {
+        if (++calls === 2) return new Promise<never>(() => {});
+        await mkdir(path.dirname(dest), { recursive: true });
+        await writeFile(dest, 'x');
+        return { bytes: 1 };
+      },
+    } as unknown as PolitoClient;
+    void downloadFiles(client, {
+      courseId: '1', courseName: 'Fisica', files: [file('a'), file('b')], outDir: dir, maxBytes: 1e6, manifestFile,
+    });
+    while (calls < 2) await new Promise((r) => setTimeout(r, 5));
+    const manifest = JSON.parse(await readFile(manifestFile, 'utf8').catch(() => '{}'));
+    assert.deepEqual(Object.values(manifest), ['a:ca']);
+    await rm(dir, { recursive: true, force: true });
   });
 });

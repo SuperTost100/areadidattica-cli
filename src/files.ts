@@ -74,7 +74,8 @@ export function safeSegment(name: string, fallback: string): string {
 }
 
 export interface DownloadResult {
-  downloaded: { id: string; path: string; bytes: number }[];
+  // `kept` is the file left in place at the path this one would have taken.
+  downloaded: { id: string; path: string; bytes: number; kept?: string }[];
   skipped: { id: string; path: string; reason: string }[];
   failed: { id: string; path: string; error: string }[];
 }
@@ -116,9 +117,11 @@ export function destinations(files: FileItem[]): Map<string, string> {
 }
 
 // Downloads files into `<outDir>/<course> (<id>)/<folders>/<name>`. A file is
-// skipped when the last download to its path was the same file with the same
-// checksum, and the run stops taking files once their listed sizes would
-// pass `maxBytes`.
+// skipped when a file downloaded earlier with the same id and checksum is
+// still on disk, and the run stops taking files once their listed sizes would
+// pass `maxBytes`. A file already at the destination is never replaced unless
+// `force` is set: it may hold the student's notes, so a new version is saved
+// next to it as `<name> (updated <date>)<ext>` and reported with `kept`.
 export async function downloadFiles(
   client: PolitoClient,
   opts: {
@@ -141,22 +144,32 @@ export async function downloadFiles(
   let budget = opts.maxBytes;
 
   for (const f of opts.files) {
-    const dest = path.join(courseDir, where.get(f.id) ?? safeSegment(f.name, f.id));
+    let dest = path.join(courseDir, where.get(f.id) ?? safeSegment(f.name, f.id));
     // Keyed by path, with the id, so another file landing on the same path never counts as unchanged.
     const record = `${f.id}:${f.checksum}`;
-    if (!opts.force && manifest[dest] === record && (await exists(dest))) {
-      result.skipped.push({ id: f.id, path: dest, reason: 'unchanged since the last download' });
-      continue;
+    if (!opts.force) {
+      const current = await downloadedCopy(manifest, record, dest);
+      if (current) {
+        result.skipped.push({ id: f.id, path: current, reason: 'unchanged since the last download' });
+        continue;
+      }
     }
     if (f.sizeKB * 1024 > budget) {
       result.skipped.push({ id: f.id, path: dest, reason: `over the size limit (${Math.round(budget / 1e6)} MB left of ${Math.round(opts.maxBytes / 1e6)} MB)` });
       continue;
     }
+    let kept: string | undefined;
+    if (!opts.force && (await exists(dest))) {
+      kept = dest;
+      dest = await updatedName(dest);
+    }
     try {
       const { bytes } = await client.download(`/courses/${opts.courseId}/files/${encodeURIComponent(f.id)}`, dest, budget);
       budget -= bytes;
       manifest[dest] = record;
-      result.downloaded.push({ id: f.id, path: dest, bytes });
+      // Saved after every file, so a run stopped halfway keeps what it finished.
+      await writeManifest(opts.manifestFile, manifest);
+      result.downloaded.push({ id: f.id, path: dest, bytes, ...(kept && { kept }) });
     } catch (err) {
       // Bytes that came over the network count against the run, even when the file didn't make it.
       if (err instanceof TooLarge || err instanceof DownloadFailed) budget = Math.max(0, budget - err.transferred);
@@ -167,8 +180,29 @@ export async function downloadFiles(
       }
     }
   }
-  if (result.downloaded.length) await writeManifest(opts.manifestFile, manifest);
   return result;
+}
+
+// The path of a copy of this exact file that is still on disk: the
+// destination itself, or a new version saved next to it by an earlier run.
+async function downloadedCopy(manifest: Record<string, string>, record: string, dest: string): Promise<string | null> {
+  if (manifest[dest] === record && (await exists(dest))) return dest;
+  for (const [p, r] of Object.entries(manifest)) {
+    if (r === record && path.dirname(p) === path.dirname(dest) && (await exists(p))) return p;
+  }
+  return null;
+}
+
+// `Slides (updated 2026-12-17).pdf`, then `Slides (updated 2026-12-17 2).pdf`
+// and so on, so no file already there is replaced.
+async function updatedName(dest: string): Promise<string> {
+  const ext = path.extname(dest);
+  const base = dest.slice(0, dest.length - ext.length);
+  // Today in the computer's own time zone, as the student reads it.
+  const day = new Date().toLocaleDateString('sv-SE');
+  let candidate = `${base} (updated ${day})${ext}`;
+  for (let n = 2; await exists(candidate); n++) candidate = `${base} (updated ${day} ${n})${ext}`;
+  return candidate;
 }
 
 async function exists(p: string): Promise<boolean> {

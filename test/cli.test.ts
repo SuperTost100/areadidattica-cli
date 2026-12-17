@@ -139,6 +139,58 @@ describe('areadidattica command line', () => {
     assert.equal(forced.json.downloaded.length, 1);
   });
 
+  it('keeps an edited file when PoliTO has a new version, and saves the new one next to it', async () => {
+    const out = path.join(dir, 'dl-keep');
+    const manifestFile = path.join(dir, '.local', 'state', 'areadidattica', 'downloads.json');
+    const first = await cli('download', '258674', '34100002', '--out', out);
+    const dest = first.json.downloaded[0].path;
+    await writeFile(dest, 'MY ANNOTATIONS');
+    // The teacher uploads a fixed version: PoliTO now lists another checksum.
+    const reupload = async () => {
+      const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+      manifest[dest] = '34100002:older-checksum';
+      await writeFile(manifestFile, JSON.stringify(manifest));
+    };
+    await reupload();
+
+    const again = await cli('download', '258674', '34100002', '--out', out);
+    assert.equal(again.code, 0);
+    assert.equal(await readFile(dest, 'utf8'), 'MY ANNOTATIONS');
+    const [saved] = again.json.downloaded;
+    assert.equal(saved.kept, dest);
+    assert.match(path.basename(saved.path), /^L01 Introduzione \(updated \d{4}-\d{2}-\d{2}\)\.pdf$/);
+    assert.equal((await readFile(saved.path)).length, 1500);
+
+    // The new version is on disk now, so the next run fetches nothing.
+    const third = await cli('download', '258674', '34100002', '--out', out);
+    assert.deepEqual(third.json.downloaded, []);
+    assert.equal(third.json.skipped[0].path, saved.path);
+
+    // Another new version the same day gets its own name rather than replacing the first copy.
+    const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+    manifest[saved.path] = '34100002:older-checksum';
+    await writeFile(manifestFile, JSON.stringify(manifest));
+    await reupload();
+    const fourth = await cli('download', '258674', '34100002', '--out', out);
+    assert.match(path.basename(fourth.json.downloaded[0].path), /\(updated \d{4}-\d{2}-\d{2} 2\)\.pdf$/);
+
+    // --force still replaces the file at its own path.
+    const forced = await cli('download', '258674', '34100002', '--out', out, '--force');
+    assert.equal(forced.json.downloaded[0].path, dest);
+    assert.equal(forced.json.downloaded[0].kept, undefined);
+    assert.equal((await readFile(dest)).length, 1500);
+  });
+
+  it('keeps a file it did not download that sits where a download goes', async () => {
+    const out = path.join(dir, 'dl-foreign');
+    const folder = path.join(out, 'System and device programming (258674)', 'Lezioni');
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, 'L01 Introduzione.pdf'), 'MY OWN FILE');
+    const { json } = await cli('download', '258674', '34100002', '--out', out);
+    assert.equal(await readFile(path.join(folder, 'L01 Introduzione.pdf'), 'utf8'), 'MY OWN FILE');
+    assert.equal(json.downloaded[0].kept, path.join(folder, 'L01 Introduzione.pdf'));
+  });
+
   it('keeps a file named like a path inside the course folder', async () => {
     const out = path.join(dir, 'dl-escape');
     const { json } = await cli('download', '258674', '34100006', '--out', out);
@@ -201,9 +253,10 @@ describe('areadidattica command line', () => {
     const out = path.join(dir, 'dl-rename');
     const folder = path.join(out, 'System and device programming (258674)', 'Lezioni');
     // A non-empty folder where the file should go makes the final rename fail.
+    // --force, because without it the download would go next to the folder.
     await mkdir(path.join(folder, 'L01 Introduzione.pdf'), { recursive: true });
     await writeFile(path.join(folder, 'L01 Introduzione.pdf', 'keep'), 'x');
-    const { json } = await cli('download', '258674', '34100002', '--out', out);
+    const { json } = await cli('download', '258674', '34100002', '--out', out, '--force');
     assert.equal(json.failed[0].id, '34100002');
     assert.deepEqual((await readdir(folder)).filter((n) => n.endsWith('.part')), []);
   });
