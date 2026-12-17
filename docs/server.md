@@ -85,7 +85,7 @@ The command line reads its own settings, listed in the [command line guide](cli.
 
 ```bash
 npm run live-check                           # reuses the stored token
-npm run live-check -- --fresh-login          # forces a new login
+npm run live-check -- --fresh-login          # forces a new login, even with a password PoliTO refused before
 npm run live-check -- --save fixtures-live   # also saves the raw responses
 ```
 
