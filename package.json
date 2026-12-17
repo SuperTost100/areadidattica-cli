@@ -15,7 +15,7 @@
     "live-check": "node --env-file=.env scripts/live-check.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.5",
     "typescript": "^7.0.2"
   }
 }
