@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
-import { loadPolitoConfig } from './config.ts';
+import { loadPolitoConfig, num } from './config.ts';
 import { downloadFiles, flattenFiles, type UpstreamEntry } from './files.ts';
 import { htmlToText, romeDate, romeDay, type CourseNotice } from './normalize.ts';
 import { PolitoClient } from './polito.ts';
@@ -516,7 +516,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       ctx.client = new PolitoClient({
         ...polito,
         dataDir,
-        gapMs: Number(env.UPSTREAM_GAP_MS || 250),
+        gapMs: num(env, 'UPSTREAM_GAP_MS', 250),
       });
       await ctx.client.init();
       ctx.service = new Service(ctx.client, { noticesTtlMs: 0 });

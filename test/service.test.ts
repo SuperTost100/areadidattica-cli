@@ -384,6 +384,13 @@ describe('GET /health', () => {
     assert.equal(notJson.status, 502);
     assert.match(notJson.body.error, /isn't JSON/);
 
+    // PoliTO changes the shape of a response: the call succeeds, reading it fails.
+    fake.state.fail.set('/notifications', { status: 200, body: '{"data":{"items":[]}}' });
+    assert.equal((await svc.call('GET', '/items')).status, 500);
+    const changed = (await svc.call('GET', '/health')).body;
+    assert.equal(changed.ok, false);
+    assert.match(changed.lastError, /map is not a function/);
+
     fake.state.fail.delete('/notifications');
     await svc.call('GET', '/items');
     assert.equal((await svc.call('GET', '/health')).body.ok, true);

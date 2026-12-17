@@ -76,6 +76,8 @@ export function createServer(opts: {
         return send(err.status === 404 ? 404 : 502, { error: err.message });
       }
       log(`internal error: ${(err as Error).stack}`);
+      // Usually a PoliTO answer in a shape this code doesn't expect, so /health reports it.
+      client.lastError = (err as Error).message;
       return send(500, { error: 'internal error' });
     }
   });
