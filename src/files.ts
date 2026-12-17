@@ -163,13 +163,9 @@ export async function downloadFiles(
       kept = dest;
       dest = await updatedName(dest);
     }
+    let bytes: number;
     try {
-      const { bytes } = await client.download(`/courses/${opts.courseId}/files/${encodeURIComponent(f.id)}`, dest, budget);
-      budget -= bytes;
-      manifest[dest] = record;
-      // Saved after every file, so a run stopped halfway keeps what it finished.
-      await writeManifest(opts.manifestFile, manifest);
-      result.downloaded.push({ id: f.id, path: dest, bytes, ...(kept && { kept }) });
+      ({ bytes } = await client.download(`/courses/${opts.courseId}/files/${encodeURIComponent(f.id)}`, dest, budget));
     } catch (err) {
       // Bytes that came over the network count against the run, even when the file didn't make it.
       if (err instanceof TooLarge || err instanceof DownloadFailed) budget = Math.max(0, budget - err.transferred);
@@ -178,7 +174,15 @@ export async function downloadFiles(
       } else {
         result.failed.push({ id: f.id, path: dest, error: (err as Error).message });
       }
+      continue;
     }
+    budget -= bytes;
+    manifest[dest] = record;
+    result.downloaded.push({ id: f.id, path: dest, bytes, ...(kept && { kept }) });
+    // Saved after every file, so a run stopped halfway keeps what it finished.
+    // A failure here is a problem on this computer, not at PoliTO, so it
+    // stops the run with an error instead of being listed under `failed`.
+    await writeManifest(opts.manifestFile, manifest);
   }
   return result;
 }

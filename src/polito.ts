@@ -135,7 +135,8 @@ export class PolitoClient {
       // Hidden and unique: safeSegment strips leading dots, so no course file
       // can have this name, and two runs never share one. It's created with
       // 'wx', so it never writes through a file or symlink already there.
-      const tmp = path.join(path.dirname(dest), `.${path.basename(dest)}.${randomUUID()}.part`);
+      // Short, so a long file name never makes it pass the 255-byte limit.
+      const tmp = path.join(path.dirname(dest), `.${randomUUID()}.part`);
       let bytes = 0;
       const res = await this.#authed('GET', apiPath, undefined, async (r) => {
         if (r.status < 200 || r.status > 299 || !r.body) return readCapped(r, ERROR_BODY_MAX);

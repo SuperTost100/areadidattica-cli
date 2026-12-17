@@ -97,4 +97,25 @@ describe('downloadFiles', () => {
     assert.deepEqual(Object.values(manifest), ['a:ca']);
     await rm(dir, { recursive: true, force: true });
   });
+
+  it('fails the run when it cannot record a finished file', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'areadidattica-files-'));
+    // A folder where downloads.json goes, so writing it fails.
+    const manifestFile = path.join(dir, 'downloads.json');
+    await mkdir(path.join(manifestFile, 'x'), { recursive: true });
+    const client = {
+      download: async (_apiPath: string, dest: string) => {
+        await mkdir(path.dirname(dest), { recursive: true });
+        await writeFile(dest, 'x');
+        return { bytes: 1 };
+      },
+    } as unknown as PolitoClient;
+    const file: FileItem = {
+      id: 'a', name: 'a.pdf', folder: '', sizeKB: 1, mimeType: 'application/pdf', createdAt: '2026-10-01T10:00:00Z', checksum: 'ca',
+    };
+    await assert.rejects(downloadFiles(client, {
+      courseId: '1', courseName: 'Fisica', files: [file], outDir: dir, maxBytes: 1e6, manifestFile,
+    }));
+    await rm(dir, { recursive: true, force: true });
+  });
 });

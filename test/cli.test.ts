@@ -194,6 +194,28 @@ describe('areadidattica command line', () => {
     assert.equal((await readFile(dest)).length, 1500);
   });
 
+  it('saves a new version of a file whose name is close to the 255-byte limit', async () => {
+    const out = path.join(dir, 'dl-long');
+    // 100 × é is 200 bytes: the name fits, and so does its dated twin.
+    const long = `${'é'.repeat(100)}.pdf`;
+    const listing = await readFile(path.join(import.meta.dirname, 'fixtures', 'files-258674.json'), 'utf8');
+    fake.state.fail.set('/courses/258674/files', { status: 200, body: listing.replace('L01 Introduzione.pdf', long) });
+    try {
+      const first = await cli('download', '258674', '34100002', '--out', out);
+      assert.equal(path.basename(first.json.downloaded[0].path), long);
+      const manifestFile = path.join(dir, '.local', 'state', 'areadidattica', 'downloads.json');
+      const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+      manifest[first.json.downloaded[0].path] = '34100002:older-checksum';
+      await writeFile(manifestFile, JSON.stringify(manifest));
+
+      const again = await cli('download', '258674', '34100002', '--out', out);
+      assert.deepEqual(again.json.failed, []);
+      assert.equal(again.json.downloaded[0].kept, first.json.downloaded[0].path);
+    } finally {
+      fake.state.fail.delete('/courses/258674/files');
+    }
+  });
+
   it('keeps a file it did not download that sits where a download goes', async () => {
     const out = path.join(dir, 'dl-foreign');
     const folder = path.join(out, 'System and device programming (258674)', 'Lezioni');
