@@ -12,20 +12,20 @@ const client = new PolitoClient({
   dataDir: config.dataDir,
   gapMs: config.upstreamGapMs,
 });
-await client.init();
 
-// Without a writable data folder the token is never saved, so every restart
+// Checked before init(), which reads session.json from there. Without a writable data folder the token is never saved, so every restart
 // logs in to PoliTO again and a login pause doesn't survive it. In Docker
 // that happens when ./data belongs to another user than the container's.
 try {
   await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
-  await access(config.dataDir, constants.W_OK);
+  await access(config.dataDir, constants.W_OK | constants.X_OK);
 } catch (err) {
   console.error(
     `cannot write ${path.resolve(config.dataDir)} (${(err as NodeJS.ErrnoException).code ?? err}): it must be writable by UID ${process.getuid?.()}, for example with chown`,
   );
   process.exit(1);
 }
+await client.init();
 
 const service = new Service(client, { noticesTtlMs: config.noticesTtlMs });
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);

@@ -51,9 +51,9 @@ export function loadPolitoConfig(env: NodeJS.ProcessEnv = process.env): PolitoCo
 export function num(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name];
   if (!raw) return fallback;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a non-negative number`);
-  return value;
+  // Digits only, so " " (which Number reads as 0) and "-1" fail too.
+  if (!/^\d+(\.\d+)?$/.test(raw)) throw new Error(`${name} must be a non-negative number`);
+  return Number(raw);
 }
 
 function requireVars(env: NodeJS.ProcessEnv, names: string[]): void {

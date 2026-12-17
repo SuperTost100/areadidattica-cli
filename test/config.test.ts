@@ -20,6 +20,8 @@ describe('loadConfig', () => {
     ['NOTICES_CACHE_SECONDS', '5m'],
     ['PORT', 'abc'],
     ['UPSTREAM_GAP_MS', '-1'],
+    ['UPSTREAM_GAP_MS', ' '],
+    ['NOTICES_CACHE_SECONDS', '1e3'],
   ]) {
     it(`rejects ${name}=${value} instead of turning the setting off`, () => {
       assert.throws(() => loadConfig({ ...base, [name!]: value }), new RegExp(`${name} must be a non-negative number`));
