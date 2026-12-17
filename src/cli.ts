@@ -115,8 +115,7 @@ const COMMANDS: Record<string, Command> = {
     usage: 'login [--fresh]',
     help: 'Log in now. Reuses a stored token unless --fresh, which also tries a password PoliTO refused before.',
     run: async (ctx) => {
-      if (ctx.opts.fresh) await ctx.client.forgetRejectedPassword();
-      if (ctx.opts.fresh || !ctx.client.loggedIn) await ctx.client.login();
+      if (ctx.opts.fresh || !ctx.client.loggedIn) await ctx.client.login({ retryRejected: !!ctx.opts.fresh });
       return { loggedIn: ctx.client.loggedIn, newLogin: ctx.client.logins > 0 };
     },
   },

@@ -249,6 +249,10 @@ describe('login and token reuse', () => {
     // The same password is never tried again, even long after the rejection.
     await svc.close();
     const later = await startService(fake.baseUrl, { dataDir: svc.dataDir });
+    // /health says why before anything asks PoliTO for data.
+    const restartedHealth = (await later.call('GET', '/health')).body;
+    assert.equal(restartedHealth.ok, false);
+    assert.match(restartedHealth.lastError, /PoliTO rejected this password/);
     const realNow = Date.now;
     Date.now = () => realNow() + 24 * 3600_000;
     const third = await later.call('GET', '/items').finally(() => (Date.now = realNow));
@@ -271,18 +275,20 @@ describe('login and token reuse', () => {
     await fixed.cleanup();
   });
 
-  it('pauses logins for 5 minutes after other refusals, like a rate limit', async () => {
-    fake.state.requests.length = 0;
-    fake.state.loginStatus = 429;
-    const svc = await startService(fake.baseUrl);
-    assert.equal((await svc.call('GET', '/items')).status, 502);
-    const second = await svc.call('GET', '/items');
-    assert.match(second.body.error, /login paused until .* \(login rejected with HTTP 429\)/);
-    assert.equal(fake.count('POST', '/auth/login'), 1);
-    fake.state.loginStatus = 200;
-    await svc.close();
-    await svc.cleanup();
-  });
+  for (const status of [400, 403, 429]) {
+    it(`pauses logins for 5 minutes after a login refused with HTTP ${status}`, async () => {
+      fake.state.requests.length = 0;
+      fake.state.loginStatus = status;
+      const svc = await startService(fake.baseUrl);
+      assert.equal((await svc.call('GET', '/items')).status, 502);
+      const second = await svc.call('GET', '/items');
+      assert.match(second.body.error, new RegExp(`login paused until .* \\(login rejected with HTTP ${status}\\)`));
+      assert.equal(fake.count('POST', '/auth/login'), 1);
+      fake.state.loginStatus = 200;
+      await svc.close();
+      await svc.cleanup();
+    });
+  }
 });
 
 describe('login pause', () => {

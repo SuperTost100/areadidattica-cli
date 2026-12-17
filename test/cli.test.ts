@@ -289,10 +289,16 @@ describe('areadidattica command line', () => {
     assert.equal(again.code, 1);
     assert.match(again.err, /PoliTO rejected this password with HTTP 401/);
     assert.equal(logins(), after);
+    // A forced retry that fails for another reason keeps the password blocked.
+    fake.state.loginStatus = 503;
+    assert.equal((await cliEnv(e, 'login', '--fresh')).code, 1);
+    assert.equal(logins(), after + 1);
+    assert.match((await cliEnv(e, 'login')).err, /PoliTO rejected this password/);
+    assert.equal(logins(), after + 1);
     fake.state.loginStatus = 200;
     const fresh = await cliEnv(e, 'login', '--fresh');
     assert.equal(fresh.code, 0);
-    assert.equal(logins(), after + 1);
+    assert.equal(logins(), after + 2);
   });
 
   it('never prints the password', async () => {
