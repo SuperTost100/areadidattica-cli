@@ -73,6 +73,8 @@ Set these in `.env`. [`.env.example`](../.env.example) has the template.
 | `HOST`, `PORT`          | no       | `127.0.0.1`, `8789`                   | Where the server listens. Compose sets both       |
 | `DATA_DIR`              | no       | `./data`                              | Where `session.json` lives. Compose uses `/data`  |
 
+Once PoliTO rejects `POLITO_PASSWORD`, the server doesn't send that password again, and `/health` shows why in `lastError`. Put the right password in `.env` and run `docker compose up -d`, which recreates the container with it. A plain `docker compose restart` keeps the old password.
+
 The command line reads its own settings, listed in the [command line guide](cli.md#settings).
 
 ## Live check

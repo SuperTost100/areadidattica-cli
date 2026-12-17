@@ -63,7 +63,7 @@ Check that `~/.local/bin` is on your `PATH` with `node --version`.
 </details>
 
 > [!IMPORTANT]
-> Never print, log or send the password. If the login fails with HTTP 401, the password is wrong: ask the account owner, and don't retry. After a rejected login the command refuses to log in for 5 minutes, so a wrong password can't lock the account.
+> Never print, log or send the password. If the login fails with HTTP 401, the password is wrong: ask the account owner, and don't retry. Once PoliTO rejects a password, the command doesn't send it again until `POLITO_PASSWORD` changes, so a wrong password can't lock the account. If PoliTO refused a correct password by mistake, the account owner can run `areadidattica login --fresh` to try it once more. Other login refusals, like a rate limit, pause logins for 5 minutes.
 
 ## How it answers
 
