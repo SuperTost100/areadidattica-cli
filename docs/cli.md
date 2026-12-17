@@ -148,7 +148,8 @@ areadidattica download fisica 34204201
 }
 ```
 
-- **Unchanged files are skipped.** A file whose checksum matches the last download to the same path isn't fetched again. `--force` downloads it anyway.
+- **Unchanged files are skipped.** A file whose checksum matches the last download isn't fetched again. `--force` downloads it anyway.
+- **Your copy is never replaced.** When a teacher uploads a new version and a file is already at its path, `download` leaves that file as it is, because it may hold your notes, and saves the new version next to it as `<name> (updated YYYY-MM-DD)<ext>`. The entry in `downloaded` then has `"kept"` with the path of the file it left in place. `--force` replaces the file instead.
 - **Size limit.** One run downloads at most 200 MB in total. A file that doesn't fit is skipped with the reason, before any byte is fetched. Raise the limit with `--max-mb`, for a videolecture for example.
 - **Safe paths.** Slashes and `..` in PoliTO's names become `_`, so a file always lands inside its course folder. Two files that would get the same name get their id added, like `Slides (34100008).pdf`.
 

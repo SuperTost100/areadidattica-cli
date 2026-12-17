@@ -79,7 +79,7 @@ To try it first without your account, add `POLITO_BASE_URL=https://app.didattica
 
 **Mark things read.** `areadidattica read notification:901` marks an avviso or message read on PoliTO, so the phone app stops counting it too.
 
-**Get new course files.** `files fisica --since 2026-10-20` lists what was uploaded since that day, and `download` saves files under `~/Downloads/polito`. It skips files unchanged since the last download and stops at 200 MB per run unless you raise `--max-mb`.
+**Get new course files.** `files fisica --since 2026-10-20` lists what was uploaded since that day, and `download` saves files under `~/Downloads/polito`. It skips files unchanged since the last download and stops at 200 MB per run unless you raise `--max-mb`. When a teacher uploads a new version, the file you already have stays as it is, notes included, and the new one is saved next to it as `<name> (updated <date>)`. `--force` replaces it instead.
 
 **Check the timetable, exams and grades.** The timetable, exam sessions, grades, bookings, rooms and the other lists the PoliTO app shows each have a command. Booking an exam or accepting a grade works only with `--allow-writes`.
 
