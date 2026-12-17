@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -25,6 +25,15 @@ interface Session {
   // Epoch ms; no login attempts before this.
   loginPausedUntil: number;
   loginPauseReason: string | null;
+  // The password PoliTO last refused, salted and hashed, so it's never sent
+  // again. A changed password logs in at once.
+  rejectedPassword: RejectedPassword | null;
+}
+
+interface RejectedPassword {
+  status: number;
+  salt: string;
+  hash: string;
 }
 
 export interface PolitoClientOptions {
@@ -82,6 +91,7 @@ export class PolitoClient {
         loggedInAt: sameAccount ? (raw.loggedInAt ?? null) : null,
         loginPausedUntil: sameAccount ? Number(raw.loginPausedUntil) || 0 : 0,
         loginPauseReason: sameAccount ? (raw.loginPauseReason ?? null) : null,
+        rejectedPassword: sameAccount ? (raw.rejectedPassword ?? null) : null,
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
@@ -93,6 +103,7 @@ export class PolitoClient {
         loggedInAt: null,
         loginPausedUntil: 0,
         loginPauseReason: null,
+        rejectedPassword: null,
       };
     }
   }
@@ -206,7 +217,22 @@ export class PolitoClient {
     return this.#loginPromise;
   }
 
+  // Lets the next login send a password PoliTO refused before, for when
+  // the refusal was PoliTO's mistake. Only `login --fresh` calls this.
+  async forgetRejectedPassword(): Promise<void> {
+    if (!this.#session?.rejectedPassword) return;
+    this.#session = { ...this.#session, rejectedPassword: null };
+    await this.#saveSession();
+  }
+
   async #login(): Promise<string> {
+    const rejected = this.#session?.rejectedPassword;
+    if (rejected && sameSecret(this.#opts.password, rejected)) {
+      throw new UpstreamError(
+        `login refused: PoliTO rejected this password with HTTP ${rejected.status}, so it isn't sent again. Set the right POLITO_PASSWORD`,
+        0,
+      );
+    }
     const paused = this.#session?.loginPausedUntil ?? 0;
     if (Date.now() < paused) {
       throw new UpstreamError(
@@ -238,7 +264,17 @@ export class PolitoClient {
         toothPicCompatible: false,
       },
     }, readText);
-    if (res.status >= 400 && res.status < 500) {
+    if ([400, 401, 403].includes(res.status)) {
+      // A wrong password stays wrong: retrying it every few minutes would
+      // only add up failed logins until PoliTO locks the account.
+      const salt = randomBytes(16).toString('hex');
+      this.#session = {
+        ...session,
+        token: null,
+        rejectedPassword: { status: res.status, salt, hash: hashSecret(o.password, salt) },
+      };
+      await this.#saveSession();
+    } else if (res.status >= 400 && res.status < 500) {
       await this.#pauseLogins(`login rejected with HTTP ${res.status}`);
     }
     const body = parseBody(res, 'login') as {
@@ -254,6 +290,7 @@ export class PolitoClient {
       loggedInAt: new Date().toISOString(),
       loginPausedUntil: 0,
       loginPauseReason: null,
+      rejectedPassword: null,
     };
     this.logins++;
     await this.#saveSession();
@@ -332,6 +369,18 @@ export class PolitoClient {
 interface RawResponse {
   status: number;
   text: string;
+}
+
+// scrypt with a random salt, so session.json never holds anything that
+// gives the password back faster than guessing it against PoliTO would.
+function hashSecret(secret: string, salt: string): string {
+  return scryptSync(secret, salt, 32).toString('hex');
+}
+
+function sameSecret(secret: string, stored: RejectedPassword): boolean {
+  const expected = Buffer.from(stored.hash, 'hex');
+  const actual = Buffer.from(hashSecret(secret, stored.salt), 'hex');
+  return expected.length === actual.length && timingSafeEqual(actual, expected);
 }
 
 const readText = async (res: Response): Promise<RawResponse> => ({ status: res.status, text: await res.text() });

@@ -73,7 +73,7 @@ To try it first without your account, add `POLITO_BASE_URL=https://app.didattica
 
 ## What it reads and does
 
-**Log in once.** areadidattica signs in the way the PoliTO Students app does, keeps the token and reuses it until PoliTO refuses it. A rejected login pauses new attempts for 5 minutes, so a wrong password can't lock your account, and your phone stays signed in.
+**Log in once.** areadidattica signs in the way the PoliTO Students app does, keeps the token and reuses it until PoliTO refuses it. A password PoliTO rejects is never sent again until you change it, so a wrong or outdated password can't lock your account, and your phone stays signed in.
 
 **Read avvisi in full.** `items` returns course avvisi and school messages with the full text of each avviso, in the Italian the teacher wrote. Links become `label (url)`, and a table becomes one line per row with tab-separated cells, so an exam timetable can be shown as a table again.
 

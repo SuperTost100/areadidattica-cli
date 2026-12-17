@@ -113,8 +113,9 @@ const COMMANDS: Record<string, Command> = {
   },
   login: {
     usage: 'login [--fresh]',
-    help: 'Log in now. Reuses a stored token unless --fresh.',
+    help: 'Log in now. Reuses a stored token unless --fresh, which also tries a password PoliTO refused before.',
     run: async (ctx) => {
+      if (ctx.opts.fresh) await ctx.client.forgetRejectedPassword();
       if (ctx.opts.fresh || !ctx.client.loggedIn) await ctx.client.login();
       return { loggedIn: ctx.client.loggedIn, newLogin: ctx.client.logins > 0 };
     },
@@ -519,7 +520,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
         gapMs: Number(env.UPSTREAM_GAP_MS || 250),
       });
       await ctx.client.init();
-      ctx.service = new Service(ctx.client, { noticesTtlMs: 0 });
+      // One run is one short process, so the cache lasts for this run only.
+      ctx.service = new Service(ctx.client, { noticesTtlMs: Infinity });
     }
     const result = await command.run(ctx);
     if (result !== undefined) print(result ?? null);

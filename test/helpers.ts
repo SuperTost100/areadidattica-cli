@@ -136,13 +136,13 @@ export async function startFakePolito() {
 }
 
 // Starts our service against a fake PoliTO. Pass dataDir to reuse a session.
-export async function startService(baseUrl: string, opts: { dataDir?: string; now?: () => number } = {}) {
+export async function startService(baseUrl: string, opts: { dataDir?: string; now?: () => number; password?: string } = {}) {
   const dataDir = opts.dataDir ?? (await mkdtemp(path.join(os.tmpdir(), 'areadidattica-')));
   const logs: string[] = [];
   const client = new PolitoClient({
     baseUrl,
     username: 's123456',
-    password: PASSWORD,
+    password: opts.password ?? PASSWORD,
     dataDir,
     appVersion: '1.6.2',
     buildNumber: '1060200',
